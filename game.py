@@ -5,6 +5,7 @@ from pathlib import Path
 
 DIRECTIONS = ((0, -1), (1, 0), (0, 1), (-1, 0))
 HEARING_RANGE = 4
+SOLID_TILES = "#C"
 
 
 class TileMap:
@@ -31,7 +32,7 @@ class TileMap:
             x, y = cell
             for dx, dy in DIRECTIONS:
                 neighbor = (x + dx, y + dy)
-                if neighbor in paths or self.tile(neighbor) == "#":
+                if neighbor in paths or self.tile(neighbor) in SOLID_TILES:
                     continue
                 paths[neighbor] = (distance + 1, neighbor if cell == start else first_step)
                 queue.append(neighbor)
@@ -77,6 +78,7 @@ class HearingGuard:
 class Game:
     def __init__(self, map_path):
         data = json.loads(Path(map_path).read_text(encoding="utf-8"))
+        self.name = data.get("name", "1주차 테스트 맵")
         self.map = TileMap(data["tiles"])
         self.start = tuple(data["player_start"])
         self.patrol = tuple(map(tuple, data["guard_patrol"]))
@@ -99,7 +101,7 @@ class Game:
         x, y = self.player
         destination = (x + dx, y + dy)
         tile = self.map.tile(destination)
-        self.blocked = tile == "#"
+        self.blocked = tile in SOLID_TILES
         if self.blocked:
             return
 
