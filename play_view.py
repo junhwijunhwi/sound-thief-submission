@@ -17,6 +17,13 @@ COLORS = {
     "~": (37, 101, 91),
     "E": (43, 105, 149),
     "B": (79, 90, 110),
+    "C": (117, 79, 52),
+}
+# 원본 시안의 오브젝트가 없는 영역을 타일 소재로 사용한다.
+MAP_TEXTURES = {
+    "야간 수장고": ("night-vault.png", {".": (217, 802), "~": (356, 268)}),
+    "방음 실험실": ("soundproof-lab.png", {".": (466, 302)}),
+    "화물 분류장": ("cargo-sorting.png", {".": (456, 677), "C": (588, 423)}),
 }
 
 
@@ -62,9 +69,13 @@ class Sprites:
 
 
 class PlayView:
-    def __init__(self, tile_map):
-        self.map_top = MAP_BOTTOM + tile_map.height * TILE_SIZE
+    def __init__(self):
+        self.map_top = MAP_BOTTOM
         self.sprites = Sprites()
+        self.map_textures = {
+            name: (pico.load_image(str(ROOT / "assets" / "maps" / filename)), regions)
+            for name, (filename, regions) in MAP_TEXTURES.items()
+        }
         font_path = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / "malgun.ttf"
         self.font = pico.load_font(str(font_path), 17)
         self.title_font = pico.load_font(str(font_path), 28)
@@ -87,6 +98,7 @@ class PlayView:
 
     def draw_board(self, scene):
         game, animation = scene.game, scene.animation
+        self.map_top = MAP_BOTTOM + game.map.height * TILE_SIZE
         bottle_visible = not game.has_bottle or (
             animation is not None and animation.picked_up and scene.elapsed < animation.player.duration
         )
@@ -100,6 +112,18 @@ class PlayView:
                 left, bottom = self.cell_position(cell)
                 right, top = left + TILE_SIZE - 3, bottom + TILE_SIZE - 3
                 pico.draw_rectangle(left, bottom, right, top, *COLORS[tile], filled=True)
+                texture = self.map_textures.get(game.name)
+                if texture is not None:
+                    image, regions = texture
+                    material = "." if tile in "EB" else tile
+                    if material in regions:
+                        src_x, src_y = regions[material]
+                        image.clip_draw(src_x, image.h - src_y - 32, 32, 32,
+                                        *self.center(cell), TILE_SIZE - 2, TILE_SIZE - 2)
+                if tile == "C":
+                    pico.draw_rectangle(left + 5, bottom + 5, right - 5, top - 5, 174, 126, 80)
+                    pico.draw_line(left + 6, bottom + 6, right - 6, top - 6, 174, 126, 80)
+                    pico.draw_line(left + 6, top - 6, right - 6, bottom + 6, 174, 126, 80)
                 if cell in game.sound_area:
                     pico.draw_rectangle(left, bottom, right, top, 209, 176, 252)
                 if tile == "E":
@@ -135,8 +159,8 @@ class PlayView:
 
     def draw_hud(self, scene):
         game, animation = scene.game, scene.animation
-        self.title_font.draw(MARGIN, self.map_top + 42, "소리 도둑", (249, 250, 252))
-        self.font.draw(MARGIN, self.map_top + 15, "소리 병을 챙겨 출구로 돌아오세요.", (201, 214, 234))
+        self.title_font.draw(MARGIN, self.map_top + 42, game.name, (249, 250, 252))
+        self.font.draw(MARGIN, self.map_top + 15, "1 야간 수장고   2 방음 실험실   3 화물 분류장   4 테스트 맵", (201, 214, 234))
         status = f"{game.turn}턴   |   소리 병 {'획득' if game.has_bottle else '미획득'}   |   경비 {game.guard.mode}"
         if game.result == "성공" and animation is None:
             status = f"{game.turn}턴 만에 탈출 성공   |   R로 다시 시작"
