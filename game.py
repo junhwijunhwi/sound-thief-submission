@@ -2,6 +2,8 @@ import json
 from collections import deque
 from pathlib import Path
 
+from footsteps import Footsteps
+
 
 DIRECTIONS = ((0, -1), (1, 0), (0, 1), (-1, 0))
 HEARING_RANGE = 4
@@ -79,6 +81,7 @@ class Game:
     def __init__(self, map_path):
         data = json.loads(Path(map_path).read_text(encoding="utf-8"))
         self.name = data.get("name", "1주차 테스트 맵")
+        self.recording_limit = data.get("recording_limit", 0)
         self.map = TileMap(data["tiles"])
         self.start = tuple(data["player_start"])
         self.patrol = tuple(map(tuple, data["guard_patrol"]))
@@ -92,6 +95,23 @@ class Game:
         self.sound_area = set()
         self.result = None
         self.blocked = False
+        self.footsteps = Footsteps(self.recording_limit) if self.recording_limit else None
+
+    def can_place_echo(self, start):
+        footsteps = self.footsteps
+        return (
+            self.result is None and footsteps is not None and not footsteps.recording
+            and footsteps.directions and not footsteps.remaining
+            and sum(abs(a - b) for a, b in zip(start, self.player)) == 1
+            and start != self.guard.position
+            and all(self.map.tile(cell) not in SOLID_TILES for cell in footsteps.preview(start))
+        )
+
+    def place_echo(self, start):
+        if not self.can_place_echo(start):
+            return
+        self.footsteps.remaining.extend(self.footsteps.preview(start)[1:])
+        self.act((0, 0))
 
     def act(self, direction):
         if self.result is not None:
@@ -116,8 +136,14 @@ class Game:
         if tile == "B":
             self.has_bottle = True
         sound = [destination] if moved and tile != "~" else []
-        if sound:
-            self.sound_area = set(self.map.search(destination, HEARING_RANGE))
+        if self.footsteps is not None:
+            if moved:
+                self.footsteps.record_move(direction)
+            echo = self.footsteps.advance()
+            if echo is not None:
+                sound.append(echo)
+        for cell in sound:
+            self.sound_area.update(self.map.search(cell, HEARING_RANGE))
         self.guard.advance(self.map, sound)
 
         if self.player == self.guard.position:
