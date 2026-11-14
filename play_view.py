@@ -150,8 +150,14 @@ class PlayView:
 
     def draw_hud(self, scene):
         game, animation = scene.game, scene.animation
-        self.title_font.draw(MARGIN, self.map_top + 42, game.name, (249, 250, 252))
-        self.font.draw(MARGIN, self.map_top + 15, "1 야간 수장고   2 방음 실험실   3 화물 분류장   4 테스트 맵", (201, 214, 234))
+        right = pico.get_canvas_width() - MARGIN
+        top = pico.get_canvas_height() - 12
+        pico.draw_rectangle(MARGIN, top - 48, right, top, 26, 36, 55, filled=True)
+        pico.draw_rectangle(MARGIN, 12, right, 94, 26, 36, 55, filled=True)
+        pico.draw_line(MARGIN, top - 48, right, top - 48, 66, 108, 123)
+        pico.draw_line(MARGIN, 94, right, 94, 66, 108, 123)
+        self.title_font.draw(MARGIN + 14, top - 24, game.name, (249, 250, 252))
+        self.font.draw(MARGIN + 250, top - 24, "1 수장고   2 실험실   3 분류장   4 테스트", (201, 214, 234))
         status = f"{game.turn}턴   |   소리 병 {'획득' if game.has_bottle else '미획득'}   |   경비 {game.guard.mode}"
         if game.result == "성공" and animation is None:
             status = f"{game.turn}턴 만에 탈출 성공   |   R로 다시 시작"
@@ -159,6 +165,6 @@ class PlayView:
             status = "경비에게 잡혔습니다   |   R로 재도전"
         elif game.blocked:
             status += "   |   벽에 막힘"
-        self.font.draw(MARGIN, 80, status, (249, 250, 252))
-        self.font.draw(MARGIN, 52, "초록색 카펫은 무음   |   보라색 테두리는 이번 턴의 발소리 범위", (201, 214, 234))
-        self.font.draw(MARGIN, 26, "WASD / 방향키  이동     Space  대기     R  재시작     Esc  종료", (201, 214, 234))
+        self.font.draw(MARGIN + 14, 76, status, (249, 250, 252))
+        self.font.draw(MARGIN + 14, 51, "초록 카펫  무음    ·    보라 테두리  발소리 범위", (127, 214, 205))
+        self.font.draw(MARGIN + 14, 27, "WASD / 방향키  이동     Space  대기     R  재시작     Esc  종료", (201, 214, 234))
