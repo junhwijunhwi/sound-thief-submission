@@ -122,6 +122,23 @@ class PlayView:
                     right, top = left + TILE_SIZE - 3, bottom + TILE_SIZE - 3
                     pico.draw_rectangle(left, bottom, right, top, 209, 176, 252)
 
+        if game.footsteps is not None:
+            self.draw_footsteps(scene)
+
+    def draw_footsteps(self, scene):
+        game = scene.game
+        footsteps = game.footsteps
+        if scene.placing_echo:
+            valid = game.can_place_echo(scene.echo_start)
+            color = (214, 166, 255) if valid else (255, 117, 128)
+            for index, cell in enumerate(footsteps.preview(scene.echo_start)):
+                x, y = self.center(cell)
+                pico.draw_rectangle(x - 17, y - 17, x + 17, y + 17, *color)
+                self.font.draw(x - 5, y, "◎" if index == 0 else str(index), color)
+        elif footsteps.last_echo is not None:
+            x, y = self.center(footsteps.last_echo)
+            pico.draw_rectangle(x - 15, y - 15, x + 15, y + 15, 204, 140, 255)
+            self.font.draw(x - 8, y, "♪", (228, 189, 255))
 
     def draw_actors(self, scene):
         game, animation, elapsed = scene.game, scene.animation, scene.elapsed
@@ -165,6 +182,20 @@ class PlayView:
             status = "경비에게 잡혔습니다   |   R로 재도전"
         elif game.blocked:
             status += "   |   벽에 막힘"
+        if game.footsteps is not None:
+            steps = game.footsteps
+            arrows = {(0, -1): "↑", (1, 0): "→", (0, 1): "↓", (-1, 0): "←"}
+            route = " ".join(arrows[direction] for direction in steps.directions) or "없음"
+            status += f"   |   {'녹음 중' if steps.recording else '저장'} {route}"
+            if steps.remaining:
+                status += f"   |   재생 {len(steps.remaining)}턴 남음"
         self.font.draw(MARGIN + 14, 76, status, (249, 250, 252))
-        self.font.draw(MARGIN + 14, 51, "초록 카펫  무음    ·    보라 테두리  발소리 범위", (127, 214, 205))
+        hint = "초록 카펫  무음    ·    보라 테두리  발소리 범위"
+        if scene.placing_echo:
+            hint = "방향키로 시작 칸 선택   Enter 배치   Esc 취소"
+            if not game.can_place_echo(scene.echo_start):
+                hint += "   |   배치 불가"
+        elif game.footsteps is not None:
+            hint = f"Q 녹음 시작/종료 (최대 {game.footsteps.limit}칸)   E 재생 위치 선택   ♪ 가짜 발소리"
+        self.font.draw(MARGIN + 14, 51, hint, (127, 214, 205))
         self.font.draw(MARGIN + 14, 27, "WASD / 방향키  이동     Space  대기     R  재시작     Esc  종료", (201, 214, 234))
