@@ -4,6 +4,7 @@ from pathlib import Path
 import pico2d as pico
 
 from animation import CAPTURE_TIME, PICKUP_TIME, frame_index
+from stage_art import StageArt
 
 
 ROOT = Path(__file__).resolve().parent
@@ -19,14 +20,6 @@ COLORS = {
     "B": (79, 90, 110),
     "C": (117, 79, 52),
 }
-# 원본 시안의 오브젝트가 없는 영역을 타일 소재로 사용한다.
-MAP_TEXTURES = {
-    "야간 수장고": ("night-vault.png", {".": (217, 802), "~": (356, 268)}),
-    "방음 실험실": ("soundproof-lab.png", {".": (466, 302)}),
-    "화물 분류장": ("cargo-sorting.png", {".": (456, 677), "C": (588, 423)}),
-}
-
-
 class Sprites:
     def __init__(self):
         names = (
@@ -72,10 +65,7 @@ class PlayView:
     def __init__(self):
         self.map_top = MAP_BOTTOM
         self.sprites = Sprites()
-        self.map_textures = {
-            name: (pico.load_image(str(ROOT / "assets" / "maps" / filename)), regions)
-            for name, (filename, regions) in MAP_TEXTURES.items()
-        }
+        self.art = StageArt()
         font_path = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / "malgun.ttf"
         self.font = pico.load_font(str(font_path), 17)
         self.title_font = pico.load_font(str(font_path), 28)
@@ -88,7 +78,9 @@ class PlayView:
         x, y = self.cell_position(cell)
         return x + (TILE_SIZE - 2) / 2, y + (TILE_SIZE - 2) / 2
 
-    def draw_exit(self, cell):
+    def draw_exit(self, stage, cell):
+        if self.art.draw_exit(stage, *self.center(cell), TILE_SIZE):
+            return
         x, y = self.cell_position(cell)
         pico.draw_rectangle(
             x + 9, y + 9, x + TILE_SIZE - 10, y + TILE_SIZE - 10,
@@ -112,24 +104,23 @@ class PlayView:
                 left, bottom = self.cell_position(cell)
                 right, top = left + TILE_SIZE - 3, bottom + TILE_SIZE - 3
                 pico.draw_rectangle(left, bottom, right, top, *COLORS[tile], filled=True)
-                texture = self.map_textures.get(game.name)
-                if texture is not None:
-                    image, regions = texture
-                    material = "." if tile in "EB" else tile
-                    if material in regions:
-                        src_x, src_y = regions[material]
-                        image.clip_draw(src_x, image.h - src_y - 32, 32, 32,
-                                        *self.center(cell), TILE_SIZE - 2, TILE_SIZE - 2)
-                if tile == "C":
-                    pico.draw_rectangle(left + 5, bottom + 5, right - 5, top - 5, 174, 126, 80)
-                    pico.draw_line(left + 6, bottom + 6, right - 6, top - 6, 174, 126, 80)
-                    pico.draw_line(left + 6, top - 6, right - 6, bottom + 6, 174, 126, 80)
-                if cell in game.sound_area:
-                    pico.draw_rectangle(left, bottom, right, top, 209, 176, 252)
+                self.art.draw_tile(game.name, tile, cell, *self.center(cell), TILE_SIZE - 2)
+        self.art.draw_props(game.name, self.center, TILE_SIZE)
+        for y, row in enumerate(game.map.tiles):
+            for x, tile in enumerate(row):
+                cell = (x, y)
                 if tile == "E":
-                    self.draw_exit(cell)
-                elif tile == "B" and bottle_visible:
-                    self.sprites.images["sound-bottle"].draw(*self.center(cell))
+                    self.draw_exit(game.name, cell)
+                elif tile == "B":
+                    center_x, center_y = self.center(cell)
+                    pico.draw_rectangle(center_x - 18, center_y - 18, center_x + 18, center_y + 18,
+                                        159, 111, 36)
+                    if bottle_visible:
+                        self.sprites.images["sound-bottle"].draw(center_x, center_y)
+                if cell in game.sound_area:
+                    left, bottom = self.cell_position(cell)
+                    right, top = left + TILE_SIZE - 3, bottom + TILE_SIZE - 3
+                    pico.draw_rectangle(left, bottom, right, top, 209, 176, 252)
 
 
     def draw_actors(self, scene):
