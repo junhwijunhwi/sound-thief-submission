@@ -44,6 +44,9 @@ class PlayMode:
         self.animation = None
         self.elapsed = 0
         self.pending_move = None
+        self.placing_echo = False
+        self.echo_start = None
+        self.confirm_echo = False
 
     def handle_events(self):
         for event in pico.get_events():
@@ -52,27 +55,54 @@ class PlayMode:
             if event.type != pico.SDL_KEYDOWN:
                 continue
             if event.key == pico.SDLK_ESCAPE:
+                if self.placing_echo:
+                    self.placing_echo = False
+                    self.confirm_echo = False
+                    continue
                 return False
             if event.key == pico.SDLK_r:
                 self.reset()
             elif event.key in MAP_KEYS:
                 self.game = self.maps[MAP_KEYS.index(event.key)]
                 self.reset()
-            elif event.key in MOVES and self.pending_move is None and self.game.result is None:
+            elif self.game.result is not None:
+                continue
+            elif self.placing_echo:
+                if not self.confirm_echo:
+                    if event.key in MOVES and MOVES[event.key] != (0, 0):
+                        dx, dy = MOVES[event.key]
+                        x, y = self.game.player
+                        self.echo_start = (x + dx, y + dy)
+                    elif event.key == pico.SDLK_RETURN:
+                        self.confirm_echo = self.game.can_place_echo(self.echo_start)
+            elif event.key in MOVES and self.pending_move is None:
                 self.pending_move = MOVES[event.key]
+            elif self.game.footsteps is not None and self.animation is None and self.pending_move is None:
+                footsteps = self.game.footsteps
+                if event.key == pico.SDLK_q:
+                    footsteps.toggle()
+                elif event.key == pico.SDLK_e and footsteps.directions and not footsteps.recording and not footsteps.remaining:
+                    x, y = self.game.player
+                    self.echo_start = (x + 1, y)
+                    self.placing_echo = True
         return True
 
     def update(self, now):
         if self.animation is not None and now - self.animation.started >= self.animation.duration:
             self.animation = None
-        if self.animation is None and self.pending_move is not None:
+        if self.animation is None and (self.pending_move is not None or self.confirm_echo):
             self.advance_turn(now)
         self.elapsed = now - self.animation.started if self.animation is not None else 0
 
     def advance_turn(self, now):
         game = self.game
         previous_turn, had_bottle = game.turn, game.has_bottle
-        game.act(self.pending_move)
+        if self.confirm_echo:
+            game.place_echo(self.echo_start)
+            self.placing_echo = False
+            self.confirm_echo = False
+        else:
+            game.act(self.pending_move)
         self.pending_move = None
         if game.turn == previous_turn:
             return
