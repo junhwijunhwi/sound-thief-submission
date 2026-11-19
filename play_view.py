@@ -174,7 +174,8 @@ class PlayView:
         pico.draw_line(MARGIN, top - 48, right, top - 48, 66, 108, 123)
         pico.draw_line(MARGIN, 94, right, 94, 66, 108, 123)
         self.title_font.draw(MARGIN + 14, top - 24, game.name, (249, 250, 252))
-        self.font.draw(MARGIN + 250, top - 24, "1 수장고   2 실험실   3 분류장   4 테스트", (201, 214, 234))
+        header = "소리 병을 챙겨 출구로 돌아오세요." if scene.week1_demo else "1 수장고   2 실험실   3 분류장   4 테스트"
+        self.font.draw(MARGIN + 250, top - 24, header, (201, 214, 234))
         status = f"{game.turn}턴   |   소리 병 {'획득' if game.has_bottle else '미획득'}   |   경비 {game.guard.mode}"
         if game.result == "성공" and animation is None:
             status = f"{game.turn}턴 만에 탈출 성공   |   R로 다시 시작"

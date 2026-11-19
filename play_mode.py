@@ -18,9 +18,13 @@ MAP_KEYS = (pico.SDLK_1, pico.SDLK_2, pico.SDLK_3, pico.SDLK_4)
 
 
 class PlayMode:
-    def __init__(self, map_path=None):
-        self.maps = [Game(ROOT / "maps" / filename) for filename in MAP_FILES]
+    def __init__(self, map_path=None, *, week1_demo=False):
+        self.week1_demo = week1_demo
+        filenames = ("week1.json",) if week1_demo else MAP_FILES
+        self.maps = [Game(ROOT / "maps" / filename) for filename in filenames]
         self.game = self.maps[0] if map_path is None else Game(map_path)
+        if week1_demo:
+            self.game.recording_limit = 0
         self.world = World()
         self.canvas_size = (
             max(game.map.width for game in [*self.maps, self.game]) * TILE_SIZE + 2 * MARGIN,
@@ -62,7 +66,7 @@ class PlayMode:
                 return False
             if event.key == pico.SDLK_r:
                 self.reset()
-            elif event.key in MAP_KEYS:
+            elif not self.week1_demo and event.key in MAP_KEYS:
                 self.game = self.maps[MAP_KEYS.index(event.key)]
                 self.reset()
             elif self.game.result is not None:
