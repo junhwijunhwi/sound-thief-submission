@@ -49,7 +49,7 @@ class Walk:
 class TurnAnimation:
     started: float
     player: Walk
-    guard: Walk
+    guards: list[Walk]
     picked_up: bool
     captured: bool
 
@@ -59,7 +59,7 @@ class TurnAnimation:
 
     @property
     def capture_start(self):
-        return self.guard_start + self.guard.duration
+        return self.guard_start + max(walk.duration for walk in self.guards)
 
     @property
     def duration(self):

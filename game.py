@@ -7,7 +7,11 @@ from footsteps import Footsteps
 
 DIRECTIONS = ((0, -1), (1, 0), (0, 1), (-1, 0))
 HEARING_RANGE = 4
-SOLID_TILES = "#C"
+SHOE_DURATION = 3
+SOLID_TILES = "#CGV"
+PORTALS = "HS"
+BOTTLES = "BD"
+TOOLS = "LPK"
 
 
 class TileMap:
@@ -21,6 +25,10 @@ class TileMap:
         if 0 <= x < self.width and 0 <= y < self.height:
             return self.tiles[y][x]
         return "#"
+
+    def locate(self, symbols):
+        return next(((x, y) for y, row in enumerate(self.tiles)
+                     for x, tile in enumerate(row) if tile in symbols), None)
 
     def search(self, start, limit=None):
         """통과 가능한 칸까지의 거리와 최단 경로의 첫 걸음을 구한다."""
@@ -49,7 +57,7 @@ class HearingGuard:
         self.sound_target = None
         self.mode = "순찰"
 
-    def advance(self, tile_map, sound_cells):
+    def advance(self, tile_map, sound_cells, occupied=()):
         paths = tile_map.search(self.position)
         # 같은 거리에서는 먼저 전달된 소리가 우선이다.
         audible = [
@@ -61,7 +69,9 @@ class HearingGuard:
 
         if self.sound_target is not None:
             self.mode = "소리 조사"
-            self.position = paths[self.sound_target][1]
+            next_cell = paths[self.sound_target][1]
+            if next_cell not in occupied:
+                self.position = next_cell
             if self.position == self.sound_target:
                 self.sound_target = None
             return
@@ -69,33 +79,150 @@ class HearingGuard:
         patrol_cell = self.patrol[self.patrol_index]
         if self.position != patrol_cell:
             self.mode = "순찰 복귀"
-            self.position = paths[patrol_cell][1]
+            next_cell = paths[patrol_cell][1]
+            if next_cell not in occupied:
+                self.position = next_cell
             return
 
         self.mode = "순찰"
-        self.patrol_index = (self.patrol_index + 1) % len(self.patrol)
-        self.position = paths[self.patrol[self.patrol_index]][1]
+        next_index = (self.patrol_index + 1) % len(self.patrol)
+        next_cell = paths[self.patrol[next_index]][1]
+        if next_cell not in occupied:
+            self.patrol_index = next_index
+            self.position = next_cell
+
+
+class Area:
+    def __init__(self, data):
+        self.name = data.get("area_name", "지상")
+        self.map = TileMap(data["tiles"])
+        self.start = tuple(data["player_start"])
+        self.portal = self.map.locate(PORTALS)
+        self.hatch_revealed = self.portal is not None and self.map.tile(self.portal) == "S"
+        patrols = [data["guard_patrol"], *data.get("extra_guard_patrols", [])]
+        self.guards = [HearingGuard(tuple(map(tuple, patrol))) for patrol in patrols]
+        self.collected = set()
+        self.patches = set()
+        self.containers = {tuple(entry["cell"]): entry["contents"] for entry in data.get("containers", [])}
+        self.opened_containers = set()
 
 
 class Game:
     def __init__(self, map_path):
         data = json.loads(Path(map_path).read_text(encoding="utf-8"))
         self.name = data.get("name", "1주차 테스트 맵")
+        self.briefing = data.get("briefing", "소리 병을 챙겨 출구로 돌아오세요.")
         self.recording_limit = data.get("recording_limit", 0)
-        self.map = TileMap(data["tiles"])
+        self.shoe_supply = data.get("feather_shoes", 0)
         self.start = tuple(data["player_start"])
-        self.patrol = tuple(map(tuple, data["guard_patrol"]))
+        self.area_data = [data]
+        if data.get("annex"):
+            annex_path = Path(map_path).with_name(data["annex"])
+            self.area_data.append(json.loads(annex_path.read_text(encoding="utf-8")))
         self.reset()
 
+    @property
+    def area(self):
+        return self.areas[self.area_index]
+
+    @property
+    def map(self):
+        return self.area.map
+
+    @property
+    def guards(self):
+        return self.area.guards
+
+    @property
+    def guard(self):
+        return self.guards[0]
+
     def reset(self):
+        self.areas = [Area(data) for data in self.area_data]
+        self.area_index = 0
         self.player = self.start
-        self.guard = HearingGuard(self.patrol)
+        self.captured_by = None
+        self.shoes_left = self.shoe_supply
+        self.shoe_turns = 0
+        self.shoes_ready = False
         self.turn = 0
         self.has_bottle = False
+        self.patch_supply = 0
+        self.pickup = None
+        self.notice = ""
         self.sound_area = set()
+        self.echo_area = set()
         self.result = None
         self.blocked = False
         self.footsteps = Footsteps(self.recording_limit) if self.recording_limit else None
+
+    def interact(self):
+        """숨은 입구를 발견하거나 계단·통로에서 연결 구역으로 이동한다."""
+        portal = self.area.portal
+        if self.result is not None or portal is None or len(self.areas) != 2:
+            return False
+        distance = sum(abs(a - b) for a, b in zip(portal, self.player))
+        if not self.area.hatch_revealed and distance <= 1:
+            self.area.hatch_revealed = True
+            self.notice = "숨은 철문을 찾았다. 철문 위에서 F를 눌러 내려가세요."
+        elif self.area.hatch_revealed and distance == 0:
+            destination = self.areas[1 - self.area_index]
+            self.area_index = 1 - self.area_index
+            self.player = destination.portal
+            self.sound_area.clear()
+            self.echo_area.clear()
+            self.blocked = False
+            self.pickup = None
+            if self.footsteps is not None:
+                self.footsteps.remaining.clear()
+                self.footsteps.last_echo = None
+            self.notice = f"{destination.name}에 도착했다."
+            return True
+        return False
+
+    def lay_patch(self):
+        tile = self.map.tile(self.player)
+        if self.result is not None or not self.patch_supply or tile != "." or self.player in self.area.patches:
+            return
+        self.patch_supply -= 1
+        self.area.patches.add(self.player)
+        self.notice = "흡음 패치 설치. 이 칸을 밟아도 발소리가 나지 않는다."
+
+    def nearby_container(self, facing):
+        x, y = self.player
+        adjacent = [(x + dx, y + dy) for dx, dy in (facing, *DIRECTIONS)]
+        return next((cell for cell in adjacent if cell in self.area.containers
+                     and cell not in self.area.opened_containers), None)
+
+    def open_container(self, cell):
+        if (cell not in self.area.containers or cell in self.area.opened_containers
+                or sum(abs(a - b) for a, b in zip(cell, self.player)) != 1):
+            return
+        self.act((0, 0), use_prepared_shoes=False, container=cell)
+
+    def collect(self, tile):
+        if self.player in self.area.collected or tile not in BOTTLES + TOOLS:
+            return
+        self.area.collected.add(self.player)
+        self.award(tile)
+
+    def award(self, tile):
+        self.pickup = tile
+        if tile == "B":
+            self.has_bottle = True
+            self.notice = "맑은 화음. 진짜 소리 병을 찾았다!"
+        elif tile == "D":
+            self.notice = "텅 빈 금속음. 가짜 병이다. 경비가 소리를 들을 수 있다!"
+        elif tile == "L":
+            self.footsteps.limit += 1
+            self.notice = "확장 릴 획득. 발자국을 한 칸 더 녹음할 수 있다."
+        elif tile == "P":
+            self.patch_supply += 2
+            self.notice = "흡음 패치 2장 획득. 일반 바닥에서 X로 설치하세요."
+        elif tile == "K":
+            hall = self.areas[0].map
+            hall.tiles = [row.replace("G", ".") for row in hall.tiles]
+            self.notice = "하역 레버를 당겼다. 분류장 셔터가 열렸다."
 
     def can_place_echo(self, start):
         footsteps = self.footsteps
@@ -103,7 +230,7 @@ class Game:
             self.result is None and footsteps is not None and not footsteps.recording
             and footsteps.directions and not footsteps.remaining
             and sum(abs(a - b) for a, b in zip(start, self.player)) == 1
-            and start != self.guard.position
+            and all(start != guard.position for guard in self.guards)
             and all(self.map.tile(cell) not in SOLID_TILES for cell in footsteps.preview(start))
         )
 
@@ -111,9 +238,21 @@ class Game:
         if not self.can_place_echo(start):
             return
         self.footsteps.remaining.extend(self.footsteps.preview(start)[1:])
-        self.act((0, 0))
+        self.act((0, 0), use_prepared_shoes=False)
 
-    def act(self, direction):
+    def toggle_shoes(self):
+        if self.result is None and self.shoes_left and not self.shoe_turns:
+            self.shoes_ready = not self.shoes_ready
+
+    def check_capture(self):
+        for index, guard in enumerate(self.guards):
+            if self.player == guard.position:
+                self.result = "실패"
+                self.captured_by = index
+                return True
+        return False
+
+    def act(self, direction, *, use_prepared_shoes=True, container=None):
         if self.result is not None:
             return
 
@@ -128,25 +267,44 @@ class Game:
         moved = destination != self.player
         self.player = destination
         self.turn += 1
+        self.pickup = None
         self.sound_area = set()
-        if self.player == self.guard.position:
-            self.result = "실패"
+        self.echo_area = set()
+        if use_prepared_shoes and self.shoes_ready:
+            self.shoes_left -= 1
+            self.shoe_turns = SHOE_DURATION
+            self.shoes_ready = False
+        silent = self.shoe_turns > 0 or tile == "~" or destination in self.area.patches
+        self.shoe_turns = max(0, self.shoe_turns - 1)
+        if self.check_capture():
             return
 
-        if tile == "B":
-            self.has_bottle = True
-        sound = [destination] if moved and tile != "~" else []
+        if container is None:
+            self.collect(tile)
+        else:
+            self.area.opened_containers.add(container)
+            contents = self.area.containers[container]
+            if contents == "empty":
+                self.notice = "보관함을 열었지만 비어 있다."
+            else:
+                self.award(contents)
+        sound = [destination] if (moved and not silent) or self.pickup == "D" or container is not None else []
+        if sound:
+            self.sound_area.update(self.map.search(destination, HEARING_RANGE))
         if self.footsteps is not None:
             if moved:
                 self.footsteps.record_move(direction)
             echo = self.footsteps.advance()
             if echo is not None:
                 sound.append(echo)
-        for cell in sound:
-            self.sound_area.update(self.map.search(cell, HEARING_RANGE))
-        self.guard.advance(self.map, sound)
+                self.echo_area.update(self.map.search(echo, HEARING_RANGE))
+                self.sound_area.update(self.echo_area)
+        occupied = {guard.position for guard in self.guards}
+        threshold = {self.area.portal} if self.area.hatch_revealed else set()
+        for guard in self.guards:
+            occupied.remove(guard.position)
+            guard.advance(self.map, sound, occupied | threshold)
+            occupied.add(guard.position)
 
-        if self.player == self.guard.position:
-            self.result = "실패"
-        elif tile == "E" and self.has_bottle:
+        if not self.check_capture() and tile == "E" and self.has_bottle:
             self.result = "성공"
