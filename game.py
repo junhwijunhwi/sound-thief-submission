@@ -12,6 +12,7 @@ SOLID_TILES = "#CGV"
 PORTALS = "HS"
 BOTTLES = "BD"
 TOOLS = "LPK"
+FLASHLIGHT = "flashlight"
 
 
 class TileMap:
@@ -99,6 +100,9 @@ class Area:
         self.start = tuple(data["player_start"])
         self.portal = self.map.locate(PORTALS)
         self.hatch_revealed = self.portal is not None and self.map.tile(self.portal) == "S"
+        clue = data.get("clue")
+        self.clue_cell = tuple(clue["cell"]) if clue else None
+        self.clue_text = clue["text"] if clue else ""
         patrols = [data["guard_patrol"], *data.get("extra_guard_patrols", [])]
         self.guards = [HearingGuard(tuple(map(tuple, patrol))) for patrol in patrols]
         self.collected = set()
@@ -114,6 +118,9 @@ class Game:
         self.briefing = data.get("briefing", "소리 병을 챙겨 출구로 돌아오세요.")
         self.recording_limit = data.get("recording_limit", 0)
         self.shoe_supply = data.get("feather_shoes", 0)
+        self.requires_flashlight = bool(data.get("annex")) and any(
+            entry["contents"] == FLASHLIGHT for entry in data.get("containers", ())
+        )
         self.start = tuple(data["player_start"])
         self.area_data = [data]
         if data.get("annex"):
@@ -137,6 +144,18 @@ class Game:
     def guard(self):
         return self.guards[0]
 
+    @property
+    def at_open_portal(self):
+        return len(self.areas) == 2 and self.area.hatch_revealed and self.player == self.area.portal
+
+    @property
+    def portal_locked(self):
+        return self.area_index == 0 and self.requires_flashlight and not self.has_flashlight
+
+    @property
+    def underground(self):
+        return self.area_index != 0 and self.requires_flashlight
+
     def reset(self):
         self.areas = [Area(data) for data in self.area_data]
         self.area_index = 0
@@ -147,36 +166,63 @@ class Game:
         self.shoes_ready = False
         self.turn = 0
         self.has_bottle = False
+        self.has_flashlight = False
         self.patch_supply = 0
         self.pickup = None
         self.notice = ""
-        self.sound_area = set()
-        self.echo_area = set()
+        self.clear_sound()
         self.result = None
         self.blocked = False
         self.footsteps = Footsteps(self.recording_limit) if self.recording_limit else None
+
+    def clear_sound(self):
+        self.sound_origin = None
+        self.sound_area = set()
+        self.echo_area = set()
+
+    def can_read_clue(self):
+        cell = self.area.clue_cell
+        return cell is not None and sum(abs(a - b) for a, b in zip(cell, self.player)) <= 1
+
+    def read_clue(self):
+        if self.result is not None or not self.can_read_clue():
+            return False
+        self.notice = self.area.clue_text
+        return True
+
+    def can_reveal_hatch(self):
+        portal = self.area.portal
+        return (portal is not None and not self.area.hatch_revealed
+                and sum(abs(a - b) for a, b in zip(portal, self.player)) <= 1)
 
     def interact(self):
         """숨은 입구를 발견하거나 계단·통로에서 연결 구역으로 이동한다."""
         portal = self.area.portal
         if self.result is not None or portal is None or len(self.areas) != 2:
             return False
-        distance = sum(abs(a - b) for a, b in zip(portal, self.player))
-        if not self.area.hatch_revealed and distance <= 1:
+        if self.can_reveal_hatch():
             self.area.hatch_revealed = True
-            self.notice = "숨은 철문을 찾았다. 철문 위에서 F를 눌러 내려가세요."
-        elif self.area.hatch_revealed and distance == 0:
+            if self.portal_locked:
+                self.notice = "숨은 철문을 찾았다. 진열실 서랍에서 손전등을 챙기세요."
+            else:
+                self.notice = "숨은 철문을 찾았다. 철문 위에서 F를 눌러 내려가세요."
+        elif self.at_open_portal:
+            if self.portal_locked:
+                self.notice = "아래가 너무 어둡다. 지상 서랍을 열어 손전등을 찾으세요."
+                return False
             destination = self.areas[1 - self.area_index]
             self.area_index = 1 - self.area_index
             self.player = destination.portal
-            self.sound_area.clear()
-            self.echo_area.clear()
+            self.clear_sound()
             self.blocked = False
             self.pickup = None
             if self.footsteps is not None:
                 self.footsteps.remaining.clear()
                 self.footsteps.last_echo = None
-            self.notice = f"{destination.name}에 도착했다."
+            if self.underground:
+                self.notice = f"{destination.name}에 도착했다. 손전등을 켰다."
+            else:
+                self.notice = f"{destination.name}에 도착했다."
             return True
         return False
 
@@ -208,7 +254,10 @@ class Game:
 
     def award(self, tile):
         self.pickup = tile
-        if tile == "B":
+        if tile == FLASHLIGHT:
+            self.has_flashlight = True
+            self.notice = "손전등을 찾았다! 이제 지하 입구에서 F를 눌러 내려갈 수 있다."
+        elif tile == "B":
             self.has_bottle = True
             self.notice = "맑은 화음. 진짜 소리 병을 찾았다!"
         elif tile == "D":
@@ -268,8 +317,7 @@ class Game:
         self.player = destination
         self.turn += 1
         self.pickup = None
-        self.sound_area = set()
-        self.echo_area = set()
+        self.clear_sound()
         if use_prepared_shoes and self.shoes_ready:
             self.shoes_left -= 1
             self.shoe_turns = SHOE_DURATION
@@ -290,6 +338,7 @@ class Game:
                 self.award(contents)
         sound = [destination] if (moved and not silent) or self.pickup == "D" or container is not None else []
         if sound:
+            self.sound_origin = destination
             self.sound_area.update(self.map.search(destination, HEARING_RANGE))
         if self.footsteps is not None:
             if moved:

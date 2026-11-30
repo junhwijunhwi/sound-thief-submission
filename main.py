@@ -5,7 +5,7 @@ from play_mode import PlayMode
 
 
 def run():
-    mode = PlayMode()
+    mode = PlayMode(show_title=True)
     pico.open_canvas(*mode.canvas_size)
     try:
         game_framework.run(mode)
