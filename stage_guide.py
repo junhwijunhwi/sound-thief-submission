@@ -73,9 +73,9 @@ class StageGuide:
                 return GuideHint("Q", f"Q로 녹음을 켜고 {steps.limit}칸 걸으면 이동 경로가 저장돼요.")
 
         cabinet = game.nearby_container(scene.player.facing)
-        if cabinet is None and self.read_note:
+        if cabinet is None and self.read_note and game.layout_number == 1:
             cabinet = next((cell for cell, item in area.containers.items() if item == FLASHLIGHT), None)
-        return GuideHint("F", "북쪽 진열실 서랍 옆에서 F를 눌러 손전등을 찾으세요.", cabinet)
+        return GuideHint("F", "메모에 적힌 진열실의 서랍을 F로 열어 손전등을 찾으세요.", cabinet)
 
     @staticmethod
     def step_target(game, direction):

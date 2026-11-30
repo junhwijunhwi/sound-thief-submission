@@ -7,7 +7,11 @@ from pico2d import pico2d as sdl
 
 from animation import CAPTURE_TIME, PICKUP_TIME, frame_index
 from basement_light import BasementLight
-from game import BOTTLES, HEARING_RANGE, PORTALS, TOOLS
+from game import (
+    ABSORPTION_PATCH, BOTTLES, FEATHER_SHOES, HEARING_RANGE, MAINTENANCE_DISGUISE,
+    PORTALS, TOOLS, VisualGuard,
+)
+from game_menu import GRADE_COLORS, GRADE_REACTIONS, draw_s_grade_glow
 from stage_art import STAGE_ART, StageArt
 
 
@@ -33,6 +37,11 @@ TOOL_MARKS = {
     "P": ("패치", (122, 229, 198)),
     "K": ("레버", (235, 169, 91)),
 }
+ITEM_MARKS = {
+    FEATHER_SHOES: ("신발", (147, 231, 193)),
+    MAINTENANCE_DISGUISE: ("분장", (178, 206, 248)),
+    ABSORPTION_PATCH: TOOL_MARKS["P"],
+}
 CABINET_COLORS = {
     "야간 수장고": ((83, 56, 42), (139, 95, 61), (219, 173, 102)),
     "방음 실험실": ((42, 63, 79), (83, 118, 132), (132, 211, 211)),
@@ -46,6 +55,7 @@ class Sprites:
             "player-idle", "player-walk-front", "player-walk-right", "player-walk-back",
             "hearing-guard-idle", "hearing-guard-walk", "hearing-guard-walk-back", "sound-bottle",
             "player-pickup", "hearing-guard-capture",
+            "visual-guard-idle", "visual-guard-walk", "visual-guard-walk-back",
         )
         self.images = {
             name: pico.load_image(str(ROOT / "assets" / "sprites" / f"{name}.png"))
@@ -69,15 +79,16 @@ class Sprites:
         else:
             self.frame("player-idle", x, y, size, flip=horizontal < 0)
 
-    def guard(self, actor, x, y, size):
+    def guard(self, actor, x, y, size, *, visual=False):
+        prefix = "visual-guard" if visual else "hearing-guard"
         horizontal, vertical = actor.facing
         index = actor.frame if actor.frame is not None else 1
         if vertical < 0:
-            self.frame("hearing-guard-walk-back", x, y, size, index)
+            self.frame(f"{prefix}-walk-back", x, y, size, index)
         elif actor.frame is None and horizontal:
-            self.frame("hearing-guard-idle", x, y, size, flip=horizontal < 0)
+            self.frame(f"{prefix}-idle", x, y, size, flip=horizontal < 0)
         else:
-            self.frame("hearing-guard-walk", x, y, size, index,
+            self.frame(f"{prefix}-walk", x, y, size, index,
                        bottom=0 if horizontal else SPRITE_SIZE, flip=horizontal < 0)
 
 
@@ -168,8 +179,21 @@ class PlayView:
                                         cell == selected, game.area_index != 0)
                 elif cell in game.area.patches:
                     self.draw_marker(cell, "무음", (123, 211, 176))
+        for guard in game.guards:
+            if isinstance(guard, VisualGuard):
+                color = (249, 118, 111) if guard.last_seen is not None else (247, 203, 106)
+                for cell in guard.sight(game.map):
+                    x, y = self.cell_position(cell)
+                    pico.draw_rectangle(x + 2, y + 2, x + size - 3, y + size - 3,
+                                        *color, 55, filled=True)
+                    pico.draw_rectangle(x + 2, y + 2, x + size - 3, y + size - 3, *color, 165)
+        # Keep map prompts readable over the sight overlay.
         if game.area.clue_cell is not None:
             self.draw_clue(game.area.clue_cell, clue_nearby)
+        for cell, item in game.area.items.items():
+            if cell not in game.area.collected:
+                label, color = ITEM_MARKS[item]
+                self.draw_marker(cell, label, color)
 
     def draw_bottle(self, cell, visible):
         x, y = self.center(cell)
@@ -397,9 +421,14 @@ class PlayView:
             else:
                 self.sprites.frame("player-pickup", *self.center(player.cell),
                                    size, pickup_frame, flip=player.facing[0] < 0)
+            if game.disguise_turns:
+                x, y = self.center(player.cell)
+                pico.draw_rectangle(x - 7, y + 12, x + 7, y + 17, 114, 218, 199, filled=True)
         for index, guard in enumerate(guards):
-            if capture_frame is None or game.captured_by != index:
-                self.sprites.guard(guard, *self.center(guard.cell), size)
+            visual_guard = game.guards[index]
+            visual = isinstance(visual_guard, VisualGuard)
+            if capture_frame is None or game.captured_by != index or visual:
+                self.sprites.guard(guard, *self.center(guard.cell), size, visual=visual)
                 if len(guards) > 1:
                     x, y = self.center(guard.cell)
                     pico.draw_rectangle(x - 9, y - 19, x + 8, y - 9, 21, 24, 34, filled=True)
@@ -410,6 +439,29 @@ class PlayView:
                     flip = animation.player.start[0] < guard.cell[0]
                 self.sprites.frame("hearing-guard-capture", *self.center(guard.cell), size, capture_frame, flip=flip)
 
+
+    def draw_clear_summary(self, scene, grade):
+        game = scene.game
+        x = MARGIN + 14
+        color = GRADE_COLORS[grade]
+        pico.draw_rectangle(x, 22, x + 76, 87, 14, 23, 35, filled=True)
+        if grade == "S":
+            draw_s_grade_glow(x, 22, x + 76, 87, scene.guide_time)
+        pico.draw_rectangle(x, 22, x + 76, 87, *color)
+        self.title_font.draw(x + 29, 63, grade, color)
+        self.marker_font.draw(x + 28, 35, "등급", color)
+
+        text_x = x + 94
+        self.font.draw(text_x, 75, f"탈출 성공   ·   {game.turn}턴", (249, 250, 252))
+        self.font.draw(pico.get_canvas_width() - MARGIN - 155, 75, GRADE_REACTIONS[grade], color)
+        thresholds = "   ·   ".join(f"{label} {limit}턴 이하" for label, limit in game.grade_limits)
+        self.small_font.draw(text_x, 51, thresholds, (168, 192, 209))
+        controls = "R  다시 시작"
+        if scene.has_next_stage():
+            controls += "     Enter  다음 구역 브리핑"
+        if game.can_change_layout:
+            controls += "     T  배치 변경"
+        self.small_font.draw(text_x, 28, controls, (240, 242, 246))
 
     def draw_hud(self, scene):
         game, animation = scene.game, scene.animation
@@ -423,20 +475,27 @@ class PlayView:
         pico.draw_line(MARGIN, 97, right, 97, *accent)
         title = game.name if not game.area_index else f"{game.name} · {game.area.name}"
         self.title_font.draw(MARGIN + 14, top - 24, title, (249, 250, 252))
+        if game.alternate_layout is not None:
+            self.small_font.draw(right - 427, top - 22, f"배치 {game.layout_number}/2", accent)
         if not scene.week1_demo:
-            for number, label in enumerate(("수장고", "실험실", "분류장", "테스트"), start=1):
-                x = right - 318 + (number - 1) * 76
+            for number, label in enumerate(scene.map_labels, start=1):
+                x = right - 356 + (number - 1) * 59
                 selected = game is scene.maps[number - 1]
                 color = accent if selected else (151, 166, 189)
                 if selected:
-                    pico.draw_line(x, top - 35, x + 63, top - 35, *accent)
+                    pico.draw_line(x, top - 35, x + 52, top - 35, *accent)
                 self.small_font.draw(x, top - 22, f"{number}  {label}", color)
         briefing = game.notice or game.briefing
         if animation is not None and animation.picked_up and scene.elapsed < animation.player.duration:
             briefing = game.briefing
         self.small_font.draw(MARGIN + 14, top - 44, briefing, (224, 208, 169) if game.notice else (163, 181, 201))
+        grade = game.clear_grade
+        if grade is not None and animation is None:
+            self.draw_clear_summary(scene, grade)
+            return
         guard_status = "  ·  ".join(
-            f"{index}번 {guard.mode}" if len(game.guards) > 1 else f"경비 {guard.mode}"
+            (f"{index}번 " if len(game.guards) > 1 else "")
+            + (f"시각형 {guard.mode}" if isinstance(guard, VisualGuard) else f"경비 {guard.mode}")
             for index, guard in enumerate(game.guards, start=1)
         )
         if game.has_bottle:
@@ -453,9 +512,11 @@ class PlayView:
         if game.result == "성공" and animation is None:
             status = f"{game.turn}턴 만에 탈출 성공   |   R로 다시 시작"
             if scene.has_next_stage():
-                status += "   |   Enter 다음 스테이지"
+                status += "   |   Enter 다음 구역 브리핑"
         elif game.result == "실패" and animation is None:
             status = "경비에게 잡혔습니다   |   R로 재도전"
+            if game.can_change_layout:
+                status += "   |   T  배치 변경"
         elif game.blocked:
             status += "   |   벽에 막힘"
         self.font.draw(MARGIN + 14, 79, status, (249, 250, 252))
@@ -480,19 +541,29 @@ class PlayView:
             self.font.draw(MARGIN + 14, 53, hint, (192, 165, 243))
         if game.patch_supply:
             self.small_font.draw(right - 246, 53, f"X  흡음 패치   {game.patch_supply}장", (116, 218, 199))
-        if game.shoe_supply:
+        has_disguise = game.disguise_supply or game.disguises_left or game.disguise_turns
+        if game.shoe_supply or game.shoes_left or game.shoe_turns:
             shoe = f"무음 {game.shoe_turns}턴 남음" if game.shoe_turns else f"남은 사용 {game.shoes_left}회"
             if game.shoes_ready:
                 shoe = "준비됨 · 다음 이동/대기부터"
-            shoe_y = 79 if game.patch_supply else 53
+            shoe_y = 79 if game.patch_supply or has_disguise else 53
             self.small_font.draw(right - 246, shoe_y, f"Z  깃털 신발   {shoe}", (116, 218, 199))
+        if has_disguise:
+            disguise = f"{game.disguise_turns}턴 남음" if game.disguise_turns else f"{game.disguises_left}회"
+            if game.disguise_ready:
+                disguise = "예약 · 시야 밖에서 착용"
+            self.small_font.draw(right - 246, 53, f"C  정비 로봇 분장   {disguise}", (116, 218, 199))
         escape = "종료" if scene.week1_demo and not scene.show_title else "일시정지"
         controls = f"WASD / 방향키  이동    Space  대기    R  재시작    Esc  {escape}"
-        if len(game.areas) > 1:
+        if len(game.areas) > 1 or game.area.clue_cell is not None:
             controls += "    F  조사 / 열기 / 이동"
+        if game.can_change_layout and game.result is None:
+            controls += "    T  배치 변경"
         self.small_font.draw(MARGIN + 14, 27, controls, (163, 181, 201))
         if scene.in_first_stage:
             toggle = "H  가이드 숨기기" if scene.guide.enabled else "H  가이드 보기"
             self.small_font.draw(right - 121, 27, toggle, (141, 202, 189))
+        elif any(isinstance(guard, VisualGuard) for guard in game.guards):
+            self.small_font.draw(right - 183, 27, "노란 칸  시각형 경비 시야", (247, 203, 106))
         elif stage:
             self.small_font.draw(right - 244, 27, "보라색 실제   ·   하늘색 가짜 발소리", (163, 181, 201))

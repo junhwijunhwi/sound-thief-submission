@@ -1,8 +1,8 @@
 import pico2d as pico
 
 from animation import Actor, TurnAnimation, Walk
-from game import BOTTLES, Game
-from game_menu import PAUSE_OPTIONS, MenuView
+from game import BOTTLES, Game, VisualGuard
+from game_menu import ITEM_GUIDES, PAUSE_OPTIONS, MenuView
 from game_world import World
 from opening import INTRO_CHIME, INTRO_DURATION, OpeningView
 from play_view import MAP_BOTTOM, MAP_TOP_MARGIN, MARGIN, MAX_CANVAS_SIZE, ROOT, TILE_SIZE, PlayView
@@ -16,15 +16,23 @@ MOVES = {
     pico.SDLK_a: (-1, 0), pico.SDLK_LEFT: (-1, 0),
     pico.SDLK_SPACE: (0, 0),
 }
-MAP_FILES = ("night-vault.json", "soundproof-lab.json", "cargo-sorting.json", "week1.json")
-MAP_KEYS = (pico.SDLK_1, pico.SDLK_2, pico.SDLK_3, pico.SDLK_4)
+STAGES = (
+    ("night-vault.json", "수장고", pico.SDLK_1),
+    ("soundproof-lab.json", "실험실", pico.SDLK_2),
+    ("cargo-sorting.json", "분류장", pico.SDLK_3),
+    ("inspection-hall.json", "검사실", pico.SDLK_4),
+    ("signal-center.json", "관제실", pico.SDLK_5),
+)
+MAPS = (*STAGES, ("week1.json", "테스트", pico.SDLK_6))
+MAP_KEYS = tuple(key for _, _, key in MAPS)
 
 
 class PlayMode:
     def __init__(self, map_path=None, *, week1_demo=False, show_title=False):
         self.week1_demo = week1_demo
         self.show_title = show_title
-        filenames = ("week1.json",) if week1_demo else MAP_FILES
+        self.map_labels = tuple(label for _, label, _ in MAPS)
+        filenames = ("week1.json",) if week1_demo else tuple(filename for filename, _, _ in MAPS)
         self.maps = [Game(ROOT / "maps" / filename) for filename in filenames]
         self.game = self.maps[0] if map_path is None else Game(map_path)
         self.start_game = self.game
@@ -37,6 +45,7 @@ class PlayMode:
         self.guide = StageGuide()
         self.guide_time = 0.0
         self.bottle_sounds = {}
+        self.seen_item_guides = set()
         loaded_areas = [area for game in [*self.maps, self.game] for area in game.areas]
         self.canvas_size = (
             min(MAX_CANVAS_SIZE[0], max(area.map.width for area in loaded_areas) * TILE_SIZE + 2 * MARGIN),
@@ -76,8 +85,8 @@ class PlayMode:
         self.bottle_sounds.clear()
         self.menu = None
 
-    def reset(self):
-        self.game.reset()
+    def reset(self, *, change_layout=False):
+        self.game.reset(change_layout=change_layout)
         if self.in_first_stage:
             self.guide.reset()
         self.sync_area()
@@ -92,7 +101,10 @@ class PlayMode:
 
     def sync_area(self):
         self.player = Actor(self.game.player)
-        self.guards = [Actor(guard.position) for guard in self.game.guards]
+        self.guards = [
+            Actor(guard.position, guard.facing if isinstance(guard, VisualGuard) else (0, 1))
+            for guard in self.game.guards
+        ]
         self.animation = None
         self.elapsed = 0
         self.pending_move = None
@@ -101,6 +113,7 @@ class PlayMode:
         self.echo_start = None
         self.confirm_echo = False
         self.pending_bottle_sound = None
+        self.pending_item_guide = None
         self.resume_animation = False
 
     def handle_events(self):
@@ -126,9 +139,26 @@ class PlayMode:
                     self.screen = "play"
                     return True
                 continue
+            if self.screen in ("stage_entry", "item_guide"):
+                if self.screen == "stage_entry" and event.key == pico.SDLK_t and self.game.can_change_layout:
+                    self.reset(change_layout=True)
+                    return True
+                if (self.screen == "stage_entry" and event.key == pico.SDLK_r
+                        and self.stage_entry_previous.clear_grade == "C"):
+                    self.game = self.stage_entry_previous
+                    self.reset()
+                    self.screen = "play"
+                    return True
+                if event.key in (pico.SDLK_RETURN, pico.SDLK_SPACE):
+                    self.pending_item_guide = None
+                    self.screen = "play"
+                    return True
+                continue
             if self.screen == "paused":
                 if self.handle_pause_key(event.key):
                     return True
+                continue
+            if self.pending_item_guide is not None:
                 continue
             if event.key == pico.SDLK_ESCAPE:
                 if self.placing_echo:
@@ -142,12 +172,21 @@ class PlayMode:
                 return True
             if event.key == pico.SDLK_r:
                 self.reset()
+            elif event.key == pico.SDLK_t and self.game.can_change_layout and self.animation is None:
+                self.reset(change_layout=True)
             elif not self.week1_demo and event.key in MAP_KEYS:
                 self.game = self.maps[MAP_KEYS.index(event.key)]
                 self.reset()
             elif event.key == pico.SDLK_RETURN and self.has_next_stage():
-                self.game = self.maps[self.maps.index(self.game) + 1]
+                next_index = self.maps.index(self.game) + 1
+                self.stage_entry_previous = self.game
+                self.game = self.maps[next_index]
                 self.reset()
+                self.stage_entry_number = next_index + 1
+                self.stage_entry_started = None
+                self.stage_entry_elapsed = 0.0
+                self.screen = "stage_entry"
+                return True
             elif event.key == pico.SDLK_h and self.in_first_stage:
                 self.guide.enabled = not self.guide.enabled
             elif self.game.result is not None:
@@ -180,6 +219,8 @@ class PlayMode:
                 self.game.lay_patch()
             elif event.key == pico.SDLK_z and self.pending_move is None:
                 self.game.toggle_shoes()
+            elif event.key == pico.SDLK_c and self.pending_move is None:
+                self.game.toggle_disguise()
             elif self.game.footsteps is not None and self.animation is None and self.pending_move is None:
                 footsteps = self.game.footsteps
                 if event.key == pico.SDLK_q:
@@ -213,10 +254,15 @@ class PlayMode:
     def has_next_stage(self):
         return (
             not self.week1_demo and self.animation is None and self.game.result == "성공"
-            and self.game in self.maps[:2]
+            and self.game in self.maps[:len(STAGES) - 1]
         )
 
     def update(self, now):
+        if self.screen == "stage_entry":
+            if self.stage_entry_started is None:
+                self.stage_entry_started = now
+            self.stage_entry_elapsed = now - self.stage_entry_started
+            return
         if self.screen == "opening":
             if self.opening_started is None:
                 self.opening_started = now
@@ -244,9 +290,12 @@ class PlayMode:
             self.pending_bottle_sound = None
         if self.animation is not None and now - self.animation.started >= self.animation.duration:
             self.animation = None
-        if self.animation is None and (self.pending_move is not None or self.confirm_echo
-                                       or self.pending_container is not None):
-            self.advance_turn(now)
+        if self.animation is None:
+            if self.pending_item_guide is not None:
+                self.seen_item_guides.add(self.pending_item_guide)
+                self.screen = "item_guide"
+            elif self.pending_move is not None or self.confirm_echo or self.pending_container is not None:
+                self.advance_turn(now)
         self.elapsed = now - self.animation.started if self.animation is not None else 0
 
     def advance_turn(self, now):
@@ -264,6 +313,8 @@ class PlayMode:
         self.pending_move = None
         if game.turn == previous_turn:
             return
+        if game.result is None and game.pickup in ITEM_GUIDES and game.pickup not in self.seen_item_guides:
+            self.pending_item_guide = game.pickup
 
         if game.echo_area and self.echo_sound is not None:
             self.echo_sound.play()
@@ -292,9 +343,14 @@ class PlayMode:
             self.menu.draw_title()
         elif self.screen == "opening":
             self.opening.draw(self.opening_elapsed)
+        elif self.screen == "stage_entry":
+            self.menu.draw_stage_entry(self.game, self.stage_entry_previous, self.stage_entry_number,
+                                       self.stage_entry_elapsed, self.view)
         else:
             self.world.render(self)
             if self.screen == "paused":
                 location = f"{self.game.name} · {self.game.area.name}" if self.game.area_index else self.game.name
                 self.menu.draw_pause(location, self.pause_selection)
+            elif self.screen == "item_guide":
+                self.menu.draw_item_guide(self.pending_item_guide)
         pico.update_canvas()

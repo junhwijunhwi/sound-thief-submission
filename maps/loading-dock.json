@@ -14,6 +14,9 @@
     "###################"
   ],
   "player_start": [1, 1],
+  "items": [
+    {"cell": [2, 1], "item": "absorption_patch"}
+  ],
   "guard_patrol": [
     [7, 4],
     [8, 4],

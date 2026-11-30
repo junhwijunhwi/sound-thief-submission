@@ -8,11 +8,16 @@ from footsteps import Footsteps
 DIRECTIONS = ((0, -1), (1, 0), (0, 1), (-1, 0))
 HEARING_RANGE = 4
 SHOE_DURATION = 3
+DISGUISE_DURATION = 3
+VISION_RANGE = 3
 SOLID_TILES = "#CGV"
 PORTALS = "HS"
 BOTTLES = "BD"
 TOOLS = "LPK"
 FLASHLIGHT = "flashlight"
+FEATHER_SHOES = "feather_shoes"
+MAINTENANCE_DISGUISE = "maintenance_disguise"
+ABSORPTION_PATCH = "absorption_patch"
 
 
 class TileMap:
@@ -93,6 +98,53 @@ class HearingGuard:
             self.position = next_cell
 
 
+class VisualGuard(HearingGuard):
+    def __init__(self, patrol, facing):
+        super().__init__(patrol)
+        self.facing = facing
+        self.last_seen = None
+
+    def sight(self, tile_map):
+        x, y = self.position
+        dx, dy = self.facing
+        visible = set()
+        for depth in range(1, VISION_RANGE + 1):
+            for side in (-1, 0, 1):
+                cell = (x + dx * depth - dy * side, y + dy * depth + dx * side)
+                previous = self.position
+                for step in range(1, depth + 1):
+                    offset = side if 2 * step >= depth else 0
+                    sample = (x + dx * step - dy * offset, y + dy * step + dx * offset)
+                    if tile_map.tile(sample) in SOLID_TILES:
+                        break
+                    # A diagonal ray cannot pass between two touching walls.
+                    if (previous[0] != sample[0] and previous[1] != sample[1]
+                            and tile_map.tile((previous[0], sample[1])) in SOLID_TILES
+                            and tile_map.tile((sample[0], previous[1])) in SOLID_TILES):
+                        break
+                    previous = sample
+                else:
+                    visible.add(cell)
+        return visible
+
+    def advance(self, tile_map, sound_cells, occupied=(), *, player, disguised):
+        old_position = self.position
+        sees_player = player in self.sight(tile_map) and (not disguised or self.last_seen is not None)
+        if sees_player:
+            self.last_seen = player
+        if self.last_seen is None:
+            super().advance(tile_map, (), occupied)
+        else:
+            self.mode = "시각 추적" if sees_player else "마지막 위치 조사"
+            next_cell = tile_map.search(self.position)[self.last_seen][1]
+            if next_cell not in occupied:
+                self.position = next_cell
+            if self.position == self.last_seen and not sees_player:
+                self.last_seen = None
+        if self.position != old_position:
+            self.facing = tuple(a - b for a, b in zip(self.position, old_position))
+
+
 class Area:
     def __init__(self, data):
         self.name = data.get("area_name", "지상")
@@ -103,10 +155,16 @@ class Area:
         clue = data.get("clue")
         self.clue_cell = tuple(clue["cell"]) if clue else None
         self.clue_text = clue["text"] if clue else ""
-        patrols = [data["guard_patrol"], *data.get("extra_guard_patrols", [])]
+        patrols = [data["guard_patrol"]] if "guard_patrol" in data else []
+        patrols.extend(data.get("extra_guard_patrols", []))
         self.guards = [HearingGuard(tuple(map(tuple, patrol))) for patrol in patrols]
+        self.guards.extend(
+            VisualGuard(tuple(map(tuple, guard["patrol"])), tuple(guard["facing"]))
+            for guard in data.get("visual_guards", ())
+        )
         self.collected = set()
         self.patches = set()
+        self.items = {tuple(entry["cell"]): entry["item"] for entry in data.get("items", [])}
         self.containers = {tuple(entry["cell"]): entry["contents"] for entry in data.get("containers", [])}
         self.opened_containers = set()
 
@@ -116,8 +174,14 @@ class Game:
         data = json.loads(Path(map_path).read_text(encoding="utf-8"))
         self.name = data.get("name", "1주차 테스트 맵")
         self.briefing = data.get("briefing", "소리 병을 챙겨 출구로 돌아오세요.")
+        self.entry_warning = data.get("entry_warning", "")
+        self.entry_hint = data.get("entry_hint", self.briefing)
+        self.par_turns = data.get("par_turns")
+        self.alternate_layout = data.get("alternate_layout")
+        self.layout_number = 1
         self.recording_limit = data.get("recording_limit", 0)
         self.shoe_supply = data.get("feather_shoes", 0)
+        self.disguise_supply = data.get("disguises", 0)
         self.requires_flashlight = bool(data.get("annex")) and any(
             entry["contents"] == FLASHLIGHT for entry in data.get("containers", ())
         )
@@ -145,6 +209,16 @@ class Game:
         return self.guards[0]
 
     @property
+    def clear_grade(self):
+        if self.result != "성공" or not self.grade_limits:
+            return None
+        return next((grade for grade, limit in self.grade_limits if self.turn <= limit), "C")
+
+    @property
+    def can_change_layout(self):
+        return self.alternate_layout is not None and (self.turn == 0 or self.result is not None)
+
+    @property
     def at_open_portal(self):
         return len(self.areas) == 2 and self.area.hatch_revealed and self.player == self.area.portal
 
@@ -156,14 +230,28 @@ class Game:
     def underground(self):
         return self.area_index != 0 and self.requires_flashlight
 
-    def reset(self):
+    def reset(self, *, change_layout=False):
+        if change_layout and self.can_change_layout:
+            self.layout_number = 3 - self.layout_number
         self.areas = [Area(data) for data in self.area_data]
+        target = self.par_turns
+        if self.layout_number == 2:
+            self.apply_alternate_layout()
+            target = self.alternate_layout["par_turns"]
+        self.grade_limits = (
+            ("S", target),
+            ("A", target + (target + 9) // 10),
+            ("B", target + (target + 3) // 4),
+        ) if target else ()
         self.area_index = 0
         self.player = self.start
         self.captured_by = None
         self.shoes_left = self.shoe_supply
         self.shoe_turns = 0
         self.shoes_ready = False
+        self.disguises_left = self.disguise_supply
+        self.disguise_turns = 0
+        self.disguise_ready = False
         self.turn = 0
         self.has_bottle = False
         self.has_flashlight = False
@@ -174,6 +262,26 @@ class Game:
         self.result = None
         self.blocked = False
         self.footsteps = Footsteps(self.recording_limit) if self.recording_limit else None
+
+    def apply_alternate_layout(self):
+        layout = self.alternate_layout
+        main = self.areas[0]
+        if "clue_text" in layout:
+            main.clue_text = layout["clue_text"]
+        bottle_cell = tuple(layout["bottle"])
+        if "flashlight" in layout:
+            light_cell = tuple(layout["flashlight"])
+            original_light = next(cell for cell, item in main.containers.items() if item == FLASHLIGHT)
+            main.containers[original_light], main.containers[light_cell] = main.containers[light_cell], FLASHLIGHT
+            containers = self.areas[-1].containers
+            original_bottle = next(cell for cell, item in containers.items() if item == "B")
+            containers[original_bottle], containers[bottle_cell] = containers[bottle_cell], "B"
+        else:
+            x, y = main.map.locate("B")
+            bx, by = bottle_cell
+            tiles = [list(row) for row in main.map.tiles]
+            tiles[y][x], tiles[by][bx] = tiles[by][bx], tiles[y][x]
+            main.map.tiles = ["".join(row) for row in tiles]
 
     def clear_sound(self):
         self.sound_origin = None
@@ -244,13 +352,14 @@ class Game:
         if (cell not in self.area.containers or cell in self.area.opened_containers
                 or sum(abs(a - b) for a, b in zip(cell, self.player)) != 1):
             return
-        self.act((0, 0), use_prepared_shoes=False, container=cell)
+        self.act((0, 0), use_prepared_items=False, container=cell)
 
     def collect(self, tile):
-        if self.player in self.area.collected or tile not in BOTTLES + TOOLS:
+        item = self.area.items.get(self.player)
+        if self.player in self.area.collected or (item is None and tile not in BOTTLES + TOOLS):
             return
         self.area.collected.add(self.player)
-        self.award(tile)
+        self.award(item if item is not None else tile)
 
     def award(self, tile):
         self.pickup = tile
@@ -265,7 +374,13 @@ class Game:
         elif tile == "L":
             self.footsteps.limit += 1
             self.notice = "확장 릴 획득. 발자국을 한 칸 더 녹음할 수 있다."
-        elif tile == "P":
+        elif tile == FEATHER_SHOES:
+            self.shoes_left += 1
+            self.notice = "깃털 신발 획득. Z로 사용을 준비하세요."
+        elif tile == MAINTENANCE_DISGUISE:
+            self.disguises_left += 1
+            self.notice = "정비 로봇 분장 획득. 시야 밖에서 C로 준비하세요."
+        elif tile in ("P", ABSORPTION_PATCH):
             self.patch_supply += 2
             self.notice = "흡음 패치 2장 획득. 일반 바닥에서 X로 설치하세요."
         elif tile == "K":
@@ -287,11 +402,15 @@ class Game:
         if not self.can_place_echo(start):
             return
         self.footsteps.remaining.extend(self.footsteps.preview(start)[1:])
-        self.act((0, 0), use_prepared_shoes=False)
+        self.act((0, 0), use_prepared_items=False)
 
     def toggle_shoes(self):
         if self.result is None and self.shoes_left and not self.shoe_turns:
             self.shoes_ready = not self.shoes_ready
+
+    def toggle_disguise(self):
+        if self.result is None and self.disguises_left and not self.disguise_turns:
+            self.disguise_ready = not self.disguise_ready
 
     def check_capture(self):
         for index, guard in enumerate(self.guards):
@@ -301,7 +420,7 @@ class Game:
                 return True
         return False
 
-    def act(self, direction, *, use_prepared_shoes=True, container=None):
+    def act(self, direction, *, use_prepared_items=True, container=None):
         if self.result is not None:
             return
 
@@ -313,12 +432,24 @@ class Game:
         if self.blocked:
             return
 
+        if use_prepared_items and self.disguise_ready:
+            exposed = any(isinstance(guard, VisualGuard) and self.player in guard.sight(self.map)
+                          for guard in self.guards)
+            if exposed:
+                self.notice = "시야 밖에서 이동하거나 대기하면 분장을 착용합니다."
+            else:
+                self.disguises_left -= 1
+                self.disguise_turns = DISGUISE_DURATION
+                self.disguise_ready = False
+                self.notice = "정비 로봇 분장을 착용했다."
+        disguised = self.disguise_turns > 0
+        self.disguise_turns = max(0, self.disguise_turns - 1)
         moved = destination != self.player
         self.player = destination
         self.turn += 1
         self.pickup = None
         self.clear_sound()
-        if use_prepared_shoes and self.shoes_ready:
+        if use_prepared_items and self.shoes_ready:
             self.shoes_left -= 1
             self.shoe_turns = SHOE_DURATION
             self.shoes_ready = False
@@ -352,7 +483,10 @@ class Game:
         threshold = {self.area.portal} if self.area.hatch_revealed else set()
         for guard in self.guards:
             occupied.remove(guard.position)
-            guard.advance(self.map, sound, occupied | threshold)
+            if isinstance(guard, VisualGuard):
+                guard.advance(self.map, sound, occupied | threshold, player=self.player, disguised=disguised)
+            else:
+                guard.advance(self.map, sound, occupied | threshold)
             occupied.add(guard.position)
 
         if not self.check_capture() and tile == "E" and self.has_bottle:

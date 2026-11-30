@@ -1,6 +1,14 @@
 {
   "name": "화물 분류장",
-  "briefing": "분류장 서랍에서 손전등을 찾은 뒤 동쪽 통로를 통해 지하 하역장으로 가세요.",
+  "par_turns": 98,
+  "alternate_layout": {
+    "par_turns": 57,
+    "flashlight": [14, 10],
+    "bottle": [5, 2]
+  },
+  "entry_warning": "청각형 경비 두 대와 시각형 경비 한 대가 순찰합니다.",
+  "entry_hint": "손전등을 챙기고, 동쪽 통로에서는 화물 뒤에서 노란 시야 칸을 피하세요.",
+  "briefing": "서랍에서 손전등을 찾아 동쪽 통로로 가세요. 노란 칸은 시각형 경비의 시야입니다.",
   "recording_limit": 4,
   "tiles": [
     "#####################",
@@ -50,8 +58,17 @@
       [12, 6]
     ]
   ],
+  "visual_guards": [
+    {
+      "patrol": [[18, 4], [18, 5], [19, 5], [19, 4], [19, 3], [18, 3]],
+      "facing": [0, 1]
+    }
+  ],
   "area_name": "지상 분류장",
   "annex": "loading-dock.json",
+  "items": [
+    {"cell": [2, 5], "item": "feather_shoes"}
+  ],
   "containers": [
     {
       "cell": [4, 4],

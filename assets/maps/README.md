@@ -9,4 +9,6 @@
 | 1 | [야간 수장고](night-vault.png) | [격자 배치](../../maps/night-vault.json) |
 | 2 | [방음 실험실](soundproof-lab.png) | [격자 배치](../../maps/soundproof-lab.json) |
 | 3 | [화물 분류장](cargo-sorting.png) | [격자 배치](../../maps/cargo-sorting.json) |
-| 4 | | [1주차 테스트 맵](../../maps/week1.json) |
+| 4 | | [광학 검사실](../../maps/inspection-hall.json) |
+| 5 | | [중앙 관제실](../../maps/signal-center.json) |
+| 6 | | [1주차 테스트 맵](../../maps/week1.json) |

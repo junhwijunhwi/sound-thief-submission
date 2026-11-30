@@ -1,5 +1,12 @@
 {
   "name": "야간 수장고",
+  "par_turns": 63,
+  "alternate_layout": {
+    "par_turns": 64,
+    "flashlight": [8, 4],
+    "bottle": [11, 8],
+    "clue_text": "점검 메모 · 손전등을 중앙 진열실로 옮겼다. 숨은 철문은 왼쪽 벽 끝의 두 줄 흠집을 조사할 것."
+  },
   "briefing": "입구 옆 메모를 읽고, 진열실 서랍에서 지하에 가져갈 손전등을 찾으세요.",
   "clue": {
     "cell": [2, 8],
