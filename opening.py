@@ -79,6 +79,16 @@ class OpeningView:
         if glow:
             pico.draw_circle(x, y, round(width * 0.009), *GOLD, round(92 * glow), filled=True)
 
+        walk = min(1.0, max(0.0, (elapsed - 0.12) / 1.14))
+        player_x = width * (0.09 + 0.18 * walk)
+        player_y = bottom + height * 0.14
+        size = round(width * 0.104)
+        frame = int(elapsed / 0.12) % 4 if 0 < walk < 1 else None
+        facing = (1, 0) if walk < 1 else (0, -1)
+        pico.draw_rectangle(player_x - size * 0.20, player_y - size * 0.29,
+                            player_x + size * 0.20, player_y - size * 0.24, *INK, 150, filled=True)
+        self.sprites.player(Actor((0, 0), facing, frame), player_x, player_y, size)
+
     def draw_arrival(self, width, bottom, height, elapsed):
         walk = min(1.0, max(0.0, (elapsed - 0.15) / 2.02))
         player = Actor((0, 0), (1, 0), int(elapsed / 0.13) % 4 if 0 < walk < 1 else None)

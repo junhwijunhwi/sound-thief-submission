@@ -7,6 +7,7 @@ from footsteps import Footsteps
 
 DIRECTIONS = ((0, -1), (1, 0), (0, 1), (-1, 0))
 HEARING_RANGE = 4
+ECHO_PLACEMENT_RANGE = 5
 SHOE_DURATION = 3
 DISGUISE_DURATION = 3
 VISION_RANGE = 3
@@ -14,7 +15,9 @@ SOLID_TILES = "#CGV"
 PORTALS = "HS"
 BOTTLES = "BD"
 TOOLS = "LPK"
+RECORDING_REEL = "L"
 FLASHLIGHT = "flashlight"
+CABINET_NOTE = "note"
 FEATHER_SHOES = "feather_shoes"
 MAINTENANCE_DISGUISE = "maintenance_disguise"
 ABSORPTION_PATCH = "absorption_patch"
@@ -56,6 +59,10 @@ class TileMap:
 
 
 class HearingGuard:
+    kind = "hearing"
+    label = "청각형"
+    hearing_range = HEARING_RANGE
+
     def __init__(self, patrol):
         self.patrol = patrol
         self.patrol_index = 0
@@ -65,13 +72,21 @@ class HearingGuard:
 
     def advance(self, tile_map, sound_cells, occupied=()):
         paths = tile_map.search(self.position)
+        self.follow_sound_or_patrol(paths, self.hear(paths, sound_cells), occupied)
+
+    def hear(self, paths, sound_cells):
+        if not self.hearing_range:
+            return None
         # 같은 거리에서는 먼저 전달된 소리가 우선이다.
         audible = [
             cell for cell in sound_cells
-            if cell in paths and paths[cell][0] <= HEARING_RANGE
+            if cell in paths and paths[cell][0] <= self.hearing_range
         ]
-        if audible:
-            self.sound_target = min(audible, key=lambda cell: paths[cell][0])
+        return min(audible, key=lambda cell: paths[cell][0], default=None)
+
+    def follow_sound_or_patrol(self, paths, audible, occupied):
+        if audible is not None:
+            self.sound_target = audible
 
         if self.sound_target is not None:
             self.mode = "소리 조사"
@@ -99,6 +114,10 @@ class HearingGuard:
 
 
 class VisualGuard(HearingGuard):
+    kind = "visual"
+    label = "시각형"
+    hearing_range = 0
+
     def __init__(self, patrol, facing):
         super().__init__(patrol)
         self.facing = facing
@@ -129,14 +148,21 @@ class VisualGuard(HearingGuard):
 
     def advance(self, tile_map, sound_cells, occupied=(), *, player, disguised):
         old_position = self.position
+        paths = tile_map.search(self.position)
         sees_player = player in self.sight(tile_map) and (not disguised or self.last_seen is not None)
+        audible = None
         if sees_player:
             self.last_seen = player
+            self.sound_target = None
+        else:
+            audible = self.hear(paths, sound_cells)
+            if audible is not None:
+                self.last_seen = None
         if self.last_seen is None:
-            super().advance(tile_map, (), occupied)
+            self.follow_sound_or_patrol(paths, audible, occupied)
         else:
             self.mode = "시각 추적" if sees_player else "마지막 위치 조사"
-            next_cell = tile_map.search(self.position)[self.last_seen][1]
+            next_cell = paths[self.last_seen][1]
             if next_cell not in occupied:
                 self.position = next_cell
             if self.position == self.last_seen and not sees_player:
@@ -145,8 +171,14 @@ class VisualGuard(HearingGuard):
             self.facing = tuple(a - b for a, b in zip(self.position, old_position))
 
 
+class HybridGuard(VisualGuard):
+    kind = "hybrid"
+    label = "복합형"
+    hearing_range = HEARING_RANGE
+
+
 class Area:
-    def __init__(self, data):
+    def __init__(self, data, layout_number=1):
         self.name = data.get("area_name", "지상")
         self.map = TileMap(data["tiles"])
         self.start = tuple(data["player_start"])
@@ -158,14 +190,20 @@ class Area:
         patrols = [data["guard_patrol"]] if "guard_patrol" in data else []
         patrols.extend(data.get("extra_guard_patrols", []))
         self.guards = [HearingGuard(tuple(map(tuple, patrol))) for patrol in patrols]
-        self.guards.extend(
-            VisualGuard(tuple(map(tuple, guard["patrol"])), tuple(guard["facing"]))
-            for guard in data.get("visual_guards", ())
-        )
+        for guard_type in (VisualGuard, HybridGuard):
+            self.guards.extend(
+                guard_type(tuple(map(tuple, guard["patrol"])), tuple(guard["facing"]))
+                for guard in data.get(f"{guard_type.kind}_guards", ())
+            )
         self.collected = set()
         self.patches = set()
         self.items = {tuple(entry["cell"]): entry["item"] for entry in data.get("items", [])}
-        self.containers = {tuple(entry["cell"]): entry["contents"] for entry in data.get("containers", [])}
+        containers = data.get("containers", ())
+        self.containers = {tuple(entry["cell"]): entry["contents"] for entry in containers}
+        self.container_notes = {
+            tuple(entry["cell"]): entry.get("alternate_text", entry["text"]) if layout_number == 2 else entry["text"]
+            for entry in containers if entry["contents"] == CABINET_NOTE
+        }
         self.opened_containers = set()
 
 
@@ -233,7 +271,7 @@ class Game:
     def reset(self, *, change_layout=False):
         if change_layout and self.can_change_layout:
             self.layout_number = 3 - self.layout_number
-        self.areas = [Area(data) for data in self.area_data]
+        self.areas = [Area(data, self.layout_number) for data in self.area_data]
         target = self.par_turns
         if self.layout_number == 2:
             self.apply_alternate_layout()
@@ -284,6 +322,7 @@ class Game:
             main.map.tiles = ["".join(row) for row in tiles]
 
     def clear_sound(self):
+        self.player_step_audible = False
         self.sound_origin = None
         self.sound_area = set()
         self.echo_area = set()
@@ -371,7 +410,7 @@ class Game:
             self.notice = "맑은 화음. 진짜 소리 병을 찾았다!"
         elif tile == "D":
             self.notice = "텅 빈 금속음. 가짜 병이다. 경비가 소리를 들을 수 있다!"
-        elif tile == "L":
+        elif tile == RECORDING_REEL:
             self.footsteps.limit += 1
             self.notice = "확장 릴 획득. 발자국을 한 칸 더 녹음할 수 있다."
         elif tile == FEATHER_SHOES:
@@ -388,12 +427,15 @@ class Game:
             hall.tiles = [row.replace("G", ".") for row in hall.tiles]
             self.notice = "하역 레버를 당겼다. 분류장 셔터가 열렸다."
 
+    def echo_reach(self):
+        return self.map.search(self.player, ECHO_PLACEMENT_RANGE)
+
     def can_place_echo(self, start):
         footsteps = self.footsteps
         return (
             self.result is None and footsteps is not None and not footsteps.recording
             and footsteps.directions and not footsteps.remaining
-            and sum(abs(a - b) for a, b in zip(start, self.player)) == 1
+            and start != self.player and start in self.echo_reach()
             and all(start != guard.position for guard in self.guards)
             and all(self.map.tile(cell) not in SOLID_TILES for cell in footsteps.preview(start))
         )
@@ -465,9 +507,13 @@ class Game:
             contents = self.area.containers[container]
             if contents == "empty":
                 self.notice = "보관함을 열었지만 비어 있다."
+            elif contents == CABINET_NOTE:
+                self.pickup = contents
+                self.notice = self.area.container_notes[container]
             else:
                 self.award(contents)
-        sound = [destination] if (moved and not silent) or self.pickup == "D" or container is not None else []
+        self.player_step_audible = moved and not silent
+        sound = [destination] if self.player_step_audible or self.pickup == "D" or container is not None else []
         if sound:
             self.sound_origin = destination
             self.sound_area.update(self.map.search(destination, HEARING_RANGE))

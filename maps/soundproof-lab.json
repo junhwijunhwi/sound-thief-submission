@@ -57,7 +57,9 @@
   "containers": [
     {
       "cell": [3, 4],
-      "contents": "empty"
+      "contents": "note",
+      "text": "손전등은 동쪽 계단에서 남서쪽으로 돌아가면 보이는 벽 쪽 서랍에 있다.",
+      "alternate_text": "손전등은 계단을 지나 동쪽 카펫을 따라가면 나오는 북쪽 벽 서랍에 있다."
     },
     {
       "cell": [7, 6],

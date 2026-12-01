@@ -41,7 +41,9 @@
   "containers": [
     {
       "cell": [4, 4],
-      "contents": "empty"
+      "contents": "note",
+      "text": "진짜 병은 동쪽 벽까지 이어지는 카펫 끝의 보관함에 있다.",
+      "alternate_text": "진짜 병을 남쪽 복도로 옮겼다. 아래쪽에 따로 놓인 보관함을 확인할 것."
     },
     {
       "cell": [9, 3],

@@ -2,9 +2,9 @@
   "area_name": "지하 하역장",
   "tiles": [
     "###################",
-    "#S...CC....~.K#.CC#",
+    "#S...VC....~.K#.CC#",
     "#.~~.VC.CC.~...~~.#",
-    "#....CC.CV....#C..#",
+    "#....VC.CV....#C..#",
     "###............~~.#",
     "#..CCCC.CCCV..#.CV#",
     "#..CVCC.CCVC....~.#",
@@ -14,9 +14,6 @@
     "###################"
   ],
   "player_start": [1, 1],
-  "items": [
-    {"cell": [2, 1], "item": "absorption_patch"}
-  ],
   "guard_patrol": [
     [7, 4],
     [8, 4],
@@ -40,6 +37,16 @@
     [8, 4]
   ],
   "containers": [
+    {
+      "cell": [5, 3],
+      "contents": "note",
+      "text": "진짜 병을 하역장 동쪽 끝, 카펫 아래쪽의 화물 상자에 넣었다.",
+      "alternate_text": "진짜 병은 하역장 입구 주변의 카펫이 끝나는 쪽 상자에 있다."
+    },
+    {
+      "cell": [5, 1],
+      "contents": "absorption_patch"
+    },
     {
       "cell": [5, 2],
       "contents": "D"

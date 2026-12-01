@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from game import DIRECTIONS, FLASHLIGHT, SOLID_TILES
+from game import DIRECTIONS, ECHO_PLACEMENT_RANGE, FLASHLIGHT, SOLID_TILES
 
 
 @dataclass(frozen=True)
@@ -15,6 +15,7 @@ class GuideHint:
 class StageGuide:
     def __init__(self):
         self.enabled = True
+        self.recording_guide_seen = False
         self.reset()
 
     def reset(self):
@@ -29,19 +30,23 @@ class StageGuide:
             return None
         if scene.placing_echo:
             if game.can_place_echo(scene.echo_start):
-                return GuideHint("방향키 / Enter", "시작 칸을 고르고 Enter로 재생하세요.", scene.echo_start)
-            return GuideHint("방향키", "빨간 경로가 막혀 있어요. 시작 칸을 바꿔보세요.")
+                return GuideHint("방향키 / Enter", f"{ECHO_PLACEMENT_RANGE}칸 안에서 시작점 선택 · E로 취소",
+                                 scene.echo_start)
+            return GuideHint("방향키", "보라색 경로만 재생할 수 있어요. E로 취소")
 
         steps = game.footsteps
         if steps is not None and steps.recording:
             count = len(steps.directions)
-            return GuideHint("WASD / 방향키", f"움직인 방향을 녹음 중이에요.  {count}/{steps.limit}걸음",
+            return GuideHint("이동 / Q", f"이동 방향을 녹음 중이에요. {count}/{steps.limit}걸음 · Q로 종료",
                              self.step_target(game, scene.player.facing))
 
         if game.echo_area and steps is not None:
             if steps.remaining:
                 return GuideHint("이동 / Space", "한 턴 뒤 다음 가짜 발소리가 재생돼요.", steps.last_echo)
             return GuideHint("이동", "하늘색 점까지 가짜 발소리가 들려요. 경비를 다른 곳으로 유인할 수 있어요.")
+
+        if steps is not None and steps.directions and not self.replayed:
+            return GuideHint("E", f"{len(steps.directions)}걸음 저장 · 재생할 시작점을 고르세요.")
 
         if game.has_bottle:
             if game.underground:
@@ -68,8 +73,6 @@ class StageGuide:
             if not self.read_note and (game.can_read_clue() or game.turn <= 2):
                 return GuideHint("F", "입구 옆 메모를 F로 읽어 손전등 위치를 확인하세요.", area.clue_cell)
             if not self.replayed and game.turn < 9 and steps is not None:
-                if steps.directions:
-                    return GuideHint("E", "녹음한 발자국을 재생할 위치를 골라보세요.")
                 return GuideHint("Q", f"Q로 녹음을 켜고 {steps.limit}칸 걸으면 이동 경로가 저장돼요.")
 
         cabinet = game.nearby_container(scene.player.facing)

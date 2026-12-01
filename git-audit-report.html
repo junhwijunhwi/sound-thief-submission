@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>소리 도둑 Git 개발 활동 보고서</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #101a28; color: #f6f3e9; font: 17px/1.6 "Malgun Gothic", system-ui, sans-serif; }
+  main { max-width: 1090px; margin: auto; padding: 48px 28px 66px; }
+  h1, h2, p, dl, dd { margin: 0; }
+  h1 { font-size: clamp(28px, 5vw, 42px); }
+  h2 { font-size: 22px; }
+  .eyebrow, dt { color: #acd1cb; }
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin: 30px 0; border-block: 1px solid #405366; }
+  .summary div { padding: 16px 14px; }
+  dd { font-size: clamp(23px, 3.2vw, 32px); font-weight: bold; }
+  .chart { background: #182739; padding: 22px 18px 0; border-radius: 8px; }
+  svg { display: block; width: 100%; }
+  svg text { font-size: 14px; fill: #e7ede9; }
+  svg rect { fill: #81d2c2; }
+  svg rect:hover { fill: #f3c57d; }
+  .grid { fill: none; stroke: #405366; }
+  .source { color: #afbec9; margin: 20px 0; font-size: 15px; }
+  summary { cursor: pointer; color: #acd1cb; }
+  table { margin-top: 12px; border-collapse: collapse; min-width: 230px; }
+  td, th { border-bottom: 1px solid #405366; padding: 3px 12px; text-align: left; }
+  td { text-align: right; }
+</style>
+<main>
+  <header><p class="eyebrow">소리 도둑</p><h1>Git 개발 활동 보고서</h1></header>
+  <dl class="summary">
+    <div><dt>개발 시작일</dt><dd>2026-11-03</dd></div>
+    <div><dt>마지막 커밋일</dt><dd>2026-12-01</dd></div>
+    <div><dt>개발 기간</dt><dd>29일</dd></div>
+    <div><dt>총 커밋</dt><dd>50회</dd></div>
+  </dl>
+  <section class="chart"><h2>일별 커밋 수</h2><svg viewBox="0 0 968 302" role="img" aria-labelledby="chart-title">
+<title id="chart-title">일별 커밋 수</title>
+<path d="M44 250h904" class="grid"/><text x="34" y="255" text-anchor="end">0</text>
+<path d="M44 195h904" class="grid"/><text x="34" y="200" text-anchor="end">4</text>
+<path d="M44 140h904" class="grid"/><text x="34" y="145" text-anchor="end">8</text>
+<path d="M44 85h904" class="grid"/><text x="34" y="90" text-anchor="end">12</text>
+<path d="M44 30h904" class="grid"/><text x="34" y="35" text-anchor="end">16</text>
+<rect x="49.611" y="236.25" width="19.9503" height="13.75" rx="2"><title>2026-11-03 / 1회</title></rect>
+<text x="59.5862" y="229.25" text-anchor="middle">1</text>
+<text x="59.5862" y="273" text-anchor="middle">11.03</text>
+<text x="184.276" y="273" text-anchor="middle">11.07</text>
+<rect x="298.99" y="30" width="19.9503" height="220" rx="2"><title>2026-11-11 / 16회</title></rect>
+<text x="308.966" y="23" text-anchor="middle">16</text>
+<text x="308.966" y="273" text-anchor="middle">11.11</text>
+<rect x="361.335" y="181.25" width="19.9503" height="68.75" rx="2"><title>2026-11-13 / 5회</title></rect>
+<text x="371.31" y="174.25" text-anchor="middle">5</text>
+<rect x="392.508" y="43.75" width="19.9503" height="206.25" rx="2"><title>2026-11-14 / 15회</title></rect>
+<text x="402.483" y="36.75" text-anchor="middle">15</text>
+<text x="433.655" y="273" text-anchor="middle">11.15</text>
+<rect x="548.37" y="181.25" width="19.9503" height="68.75" rx="2"><title>2026-11-19 / 5회</title></rect>
+<text x="558.345" y="174.25" text-anchor="middle">5</text>
+<text x="558.345" y="273" text-anchor="middle">11.19</text>
+<text x="683.034" y="273" text-anchor="middle">11.23</text>
+<rect x="704.232" y="167.5" width="19.9503" height="82.5" rx="2"><title>2026-11-24 / 6회</title></rect>
+<text x="714.207" y="160.5" text-anchor="middle">6</text>
+<text x="807.724" y="273" text-anchor="middle">11.27</text>
+<rect x="891.266" y="236.25" width="19.9503" height="13.75" rx="2"><title>2026-11-30 / 1회</title></rect>
+<text x="901.241" y="229.25" text-anchor="middle">1</text>
+<rect x="922.439" y="236.25" width="19.9503" height="13.75" rx="2"><title>2026-12-01 / 1회</title></rect>
+<text x="932.414" y="229.25" text-anchor="middle">1</text>
+<text x="930" y="273" text-anchor="middle">12.01</text>
+</svg></section>
+  <p class="source">main의 4bc5042까지 도달 가능한 커밋을 작성일로 집계했습니다. 개발 기간에는 시작일과 마지막 커밋일을 모두 포함했습니다.</p>
+  <details>
+    <summary>일별 데이터 보기</summary>
+    <table><thead><tr><th scope="col">작성일</th><th scope="col">커밋 수</th></tr></thead>
+    <tbody><tr><th scope="row">2026-11-03</th><td>1</td></tr>
+<tr><th scope="row">2026-11-04</th><td>0</td></tr>
+<tr><th scope="row">2026-11-05</th><td>0</td></tr>
+<tr><th scope="row">2026-11-06</th><td>0</td></tr>
+<tr><th scope="row">2026-11-07</th><td>0</td></tr>
+<tr><th scope="row">2026-11-08</th><td>0</td></tr>
+<tr><th scope="row">2026-11-09</th><td>0</td></tr>
+<tr><th scope="row">2026-11-10</th><td>0</td></tr>
+<tr><th scope="row">2026-11-11</th><td>16</td></tr>
+<tr><th scope="row">2026-11-12</th><td>0</td></tr>
+<tr><th scope="row">2026-11-13</th><td>5</td></tr>
+<tr><th scope="row">2026-11-14</th><td>15</td></tr>
+<tr><th scope="row">2026-11-15</th><td>0</td></tr>
+<tr><th scope="row">2026-11-16</th><td>0</td></tr>
+<tr><th scope="row">2026-11-17</th><td>0</td></tr>
+<tr><th scope="row">2026-11-18</th><td>0</td></tr>
+<tr><th scope="row">2026-11-19</th><td>5</td></tr>
+<tr><th scope="row">2026-11-20</th><td>0</td></tr>
+<tr><th scope="row">2026-11-21</th><td>0</td></tr>
+<tr><th scope="row">2026-11-22</th><td>0</td></tr>
+<tr><th scope="row">2026-11-23</th><td>0</td></tr>
+<tr><th scope="row">2026-11-24</th><td>6</td></tr>
+<tr><th scope="row">2026-11-25</th><td>0</td></tr>
+<tr><th scope="row">2026-11-26</th><td>0</td></tr>
+<tr><th scope="row">2026-11-27</th><td>0</td></tr>
+<tr><th scope="row">2026-11-28</th><td>0</td></tr>
+<tr><th scope="row">2026-11-29</th><td>0</td></tr>
+<tr><th scope="row">2026-11-30</th><td>1</td></tr>
+<tr><th scope="row">2026-12-01</th><td>1</td></tr></tbody></table>
+  </details>
+</main>
+</html>

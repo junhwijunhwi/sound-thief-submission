@@ -293,7 +293,4 @@ class StageArt:
 
     def draw_exit(self, stage, x, y, size):
         design = STAGE_ART.get(stage)
-        if design is None:
-            return False
-        self.draw_object(design["exit"], x, y, size)
-        return True
+        self.draw_object(design["exit"] if design else "security-door", x, y, size)

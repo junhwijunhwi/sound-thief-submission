@@ -1,8 +1,8 @@
 {
   "name": "화물 분류장",
-  "par_turns": 98,
+  "par_turns": 102,
   "alternate_layout": {
-    "par_turns": 57,
+    "par_turns": 61,
     "flashlight": [14, 10],
     "bottle": [5, 2]
   },
@@ -17,8 +17,8 @@
     "##.CCC...CCC....#C~.#",
     "#..CVC...CCC..####~.#",
     "#E~~~.........CCC...#",
-    "#..CCCCC.CVC..CCCVC.#",
-    "#..CCCCC~CCC.....~~.#",
+    "#..VCCCC.CVC..CCCVC.#",
+    "#..VCCCC~CCC.....~~.#",
     "##~~~.CC~..GC~~~#.C.#",
     "##......~..CC..D.~~S#",
     "#############.V.V~#.#",
@@ -66,10 +66,17 @@
   ],
   "area_name": "지상 분류장",
   "annex": "loading-dock.json",
-  "items": [
-    {"cell": [2, 5], "item": "feather_shoes"}
-  ],
   "containers": [
+    {
+      "cell": [3, 7],
+      "contents": "note",
+      "text": "손전등은 출입문 옆 초록 카펫의 북쪽에 있는 상자에 있다.",
+      "alternate_text": "손전등을 남쪽 화물 구역으로 옮겼다. 지하 통로 서쪽의 상자 두 개를 확인할 것."
+    },
+    {
+      "cell": [3, 6],
+      "contents": "feather_shoes"
+    },
     {
       "cell": [4, 4],
       "contents": "flashlight"
